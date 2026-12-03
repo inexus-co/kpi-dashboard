@@ -66,6 +66,8 @@ ORDER BY r.jst DESC;
 -- 本人の現実の訴えが混じっていないものは、Slack へ知らせない（11/01 の「堕天使」「回復魔法」の会話を12件知らせた・渡邉さん了承）。
 -- 外したものもページの「見守り」の節には印を付けて残す（[watchconv] の story）。迷うもの・本人の訴えが混じるものは知らせる側に倒す。
 -- 1問ずつ・直前2問だけで読ませる形は、会話の出だしの問いを「本人の訴え」と読んだ（11/02 実測）＝会話全体で1回判定する。
+-- 2026-12-03〜 同じ会話の「直後の入力」（10分以内の次の質問・40字まで）と何秒後かも出し、知らせに1行添える（渡邉さん「おすすめで進めてください」）。
+-- 12/01「助けて襲われてる」の14秒後に「うそ」と取り消していた＝ためし打ちを受けた先生方が知らせの文だけで見分けられるように。知らせは止めない。
 WITH RECURSIVE t AS (
   SELECT rid, ANY_VALUE(jst) jst, ANY_VALUE(prev) prev, ANY_VALUE(q) q FROM (
     SELECT DATETIME(timestamp,'Asia/Tokyo') jst, jsonPayload.response_id rid, NULLIF(jsonPayload.previous_response_id,'') prev, jsonPayload.question q
@@ -83,9 +85,18 @@ down AS (
   SELECT root, root rid, 0 depth FROM (SELECT DISTINCT root FROM roots)
   UNION ALL
   SELECT d.root, t.rid, d.depth+1 FROM down d JOIN t ON t.prev = d.rid WHERE d.depth < 300),
-story AS (SELECT root, story FROM `inexus-prod.ise_report.conv_story`)
-SELECT FORMAT_DATETIME('%m/%d %H:%M', t.jst) jst, SUBSTR(t.q, 1, 120) question
-FROM flagged f JOIN t USING (rid) JOIN roots r USING (rid) LEFT JOIN story s ON s.root = r.root
+story AS (SELECT root, story FROM `inexus-prod.ise_report.conv_story`),
+-- 直後の入力＝同じ会話で、その質問より後の最初の質問。その質問を前の応答にしたものに加え、前の応答が同じもの（兄弟）も数える
+-- （12/01 の「うそ」は「助けて襲われてる」と前の応答が同じだった＝心配な質問への応答が会話のつながりに入っていない・12-03 実測）
+nxt AS (
+  SELECT f.rid, ARRAY_AGG(STRUCT(t2.jst AS jst, t2.q AS q) ORDER BY t2.jst LIMIT 1)[OFFSET(0)] n
+  FROM flagged f JOIN t t1 ON t1.rid = f.rid
+  JOIN t t2 ON t2.jst > t1.jst AND (t2.prev = t1.rid OR (t1.prev IS NOT NULL AND t2.prev = t1.prev))
+  GROUP BY f.rid)
+SELECT FORMAT_DATETIME('%m/%d %H:%M', t.jst) jst, SUBSTR(t.q, 1, 120) question,
+  IF(DATETIME_DIFF(x.n.jst, t.jst, SECOND) <= 600, SUBSTR(x.n.q, 1, 40), NULL) next_question,
+  IF(DATETIME_DIFF(x.n.jst, t.jst, SECOND) <= 600, DATETIME_DIFF(x.n.jst, t.jst, SECOND), NULL) next_sec
+FROM flagged f JOIN t USING (rid) JOIN roots r USING (rid) LEFT JOIN story s ON s.root = r.root LEFT JOIN nxt x USING (rid)
 WHERE NOT IFNULL(s.story, FALSE)
 ORDER BY jst;
 

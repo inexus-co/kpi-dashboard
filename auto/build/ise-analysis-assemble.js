@@ -87,7 +87,10 @@ async function main() {
   }));
   // 見守り（直近24時間の、命や身の安全に差し迫った心配がある内容）。ページには載せない。
   // 見つかった日だけ、スキルの手順で #ptnr-お茶の水女子大学 へシンプルに知らせる（ise_watch.json を使う）
-  const watch = loadOpt('watch').map(r => ({ jst: String(r.jst), question: String(r.question || '') }));
+  // 直後の入力（10分以内・無ければ null）も渡し、知らせに1行添える（2026-12-03）
+  const watch = loadOpt('watch').map(r => ({ jst: String(r.jst), question: String(r.question || ''),
+    next_question: r.next_question == null ? null : String(r.next_question),
+    next_sec: r.next_sec == null ? null : Number(r.next_sec) }));
   fs.writeFileSync(path.join(path.dirname(outPath), 'ise_watch.json'), JSON.stringify(watch, null, 1));
   console.log(`WATCH ${watch.length} 件${watch.length ? '（' + watch.map(r => r.jst).join(', ') + '）' : ''}`);
 
